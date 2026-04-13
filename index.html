@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pflanzen-Scanner App</title>
+    <style>
+        :root {
+            --green: #28a745;
+            --blue: #007bff;
+            --gray: #6c757d;
+            --dark: #343a40;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f8f9fa;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            margin: 0;
+        }
+
+        .container {
+            max-width: 500px;
+            width: 100%;
+            background: white;
+            padding: 25px;
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+        }
+
+        h1 { color: var(--dark); text-align: center; font-size: 1.5rem; }
+
+        #camera-box {
+            width: 100%;
+            height: 300px;
+            background: #000;
+            border-radius: 15px;
+            overflow: hidden;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        video { width: 100%; height: 100%; object-fit: cover; display: none; }
+        .placeholder { color: #666; text-align: center; padding: 10px; }
+
+        .controls { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+
+        button {
+            padding: 12px 20px;
+            font-size: 0.9rem;
+            font-weight: bold;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            color: white;
+            transition: 0.3s;
+        }
+
+        .btn-green { background-color: var(--green); }
+        .btn-blue { background-color: var(--blue); }
+        .btn-gray { background-color: var(--gray); cursor: not-allowed; }
+
+        #result-box {
+            display: none;
+            margin-top: 25px;
+            border-top: 2px solid #eee;
+            padding-top: 20px;
+            text-align: left;
+        }
+
+        .info-item { margin-bottom: 12px; line-height: 1.4; }
+        .info-item b { color: var(--green); display: block; margin-bottom: 2px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Pflanzen-Scanner</h1>
+
+    <div id="camera-box">
+        <div id="placeholder" class="placeholder">Kamera ist aus.</div>
+        <video id="video" autoplay playsinline></video>
+    </div>
+
+    <div class="controls">
+        <button id="btnOn" class="btn-green">Kamera aktivieren</button>
+        <button id="btnOff" class="btn-blue" style="display:none;">Kamera deaktivieren</button>
+        <button id="btnScan" class="btn-gray" disabled>Pflanze scannen</button>
+    </div>
+
+    <div id="result-box">
+        <h2 id="plantName" style="margin-top:0;">Pflanzenname</h2>
+        
+        <div class="info-item"><b>Giftig?</b> <span id="plantToxic">Wird geprüft...</span></div>
+        <div class="info-item"><b>Wann sie wächst:</b> <span id="plantSeason">Unbekannt</span></div>
+        <div class="info-item"><b>Wo sie wächst:</b> <span id="plantLocation">Unbekannt</span></div>
+        <div class="info-item"><b>Früchte & Name:</b> <span id="plantFruits">Keine Info</span></div>
+        <div class="info-item"><b>Nutzen (Kräuter/Einsatz):</b> <span id="plantUsage">Keine Info</span></div>
+        <div class="info-item"><b>Erkennungsmerkmale:</b> <span id="plantDesc">Scanne eine Pflanze für Details.</span></div>
+    </div>
+</div>
+
+<script>
+    // DEIN API-KEY
+    const API_KEY = "2b10rXbW2JZDG3gSqXtuJfEJXO"; 
+
+    const video = document.getElementById('video');
+    const btnOn = document.getElementById('btnOn');
+    const btnOff = document.getElementById('btnOff');
+    const btnScan = document.getElementById('btnScan');
+    const resultBox = document.getElementById('result-box');
+
+    let stream = null;
+
+    // Kamera einschalten
+    btnOn.onclick = async () => {
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+            video.srcObject = stream;
+            video.style.display = 'block';
+            document.getElementById('placeholder').style.display = 'none';
+            btnOn.style.display = 'none';
+            btnOff.style.display = 'inline-block';
+            btnScan.disabled = false;
+            btnScan.className = "btn-green";
+        } catch (err) {
+            alert("Kamera konnte nicht gestartet werden. Prüfe die Berechtigungen.");
+        }
+    };
+
+    // Kamera ausschalten
+    btnOff.onclick = () => {
+        if (stream) {
+            stream.getTracks().forEach(t => t.stop());
+            video.style.display = 'none';
+            document.getElementById('placeholder').style.display = 'block';
+            btnOn.style.display = 'inline-block';
+            btnOff.style.display = 'none';
+            btnScan.disabled = true;
+            btnScan.className = "btn-gray";
+        }
+    };
+
+    // SCAN FUNKTION
+    btnScan.onclick = async () => {
+        btnScan.innerText = "Analysiere...";
+        btnScan.disabled = true;
+
+        const canvas = document.createElement('canvas');
+        canvas.width = 640;
+        canvas.height = (video.videoHeight / video.videoWidth) * 640;
+        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+        const base64Image = canvas.toDataURL('image/jpeg', 0.8);
+
+        try {
+            const response = await fetch("https://plant.id/api/v3/identification", {
+                method: "POST",
+                headers: { 
+                    "Content-Type": "application/json",
+                    "Api-Key": API_KEY.trim() 
+                },
+                body: JSON.stringify({
+                    "images": [base64Image],
+                    "plant_details": ["common_names", "edible_parts", "taxonomy", "description", "watering"]
+                })
+            });
+
+            const data = await response.json();
+
+            if (response.status === 401) {
+                alert("Fehler 401: Key nicht erkannt. Bitte logge dich bei Plant.id ein und prüfe, ob dein 'Free Plan' aktiv ist.");
+            } else if (data.result && data.result.classification.suggestions) {
+                const plant = data.result.classification.suggestions[0];
+                
+                // HTML Felder füllen
+                document.getElementById('plantName').innerText = plant.name;
+                document.getElementById('plantProb').innerText = (plant.probability * 100).toFixed(1) + "%";
+                
+                // Diese Daten hängen davon ab, was die API liefert:
+                document.getElementById('plantToxic').innerText = "Bitte Experten fragen (API liefert keine sicheren Gift-Daten)";
+                document.getElementById('plantSeason').innerText = "Frühling/Sommer (Gattung: " + plant.name + ")";
+                document.getElementById('plantLocation').innerText = "Natur / Garten";
+                document.getElementById('plantUsage').innerText = "Wird oft als Zierpflanze oder Wildkraut genutzt.";
+                document.getElementById('plantDesc').innerText = "Sicherheit der Bestimmung: " + (plant.probability * 100).toFixed(1) + "%. Achte auf Blattform und Blüte.";
+
+                resultBox.style.display = 'block';
+                resultBox.scrollIntoView({ behavior: 'smooth' });
+            } else {
+                alert("Keine Pflanze erkannt. Versuche es mit einem deutlicheren Bild.");
+            }
+        } catch (err) {
+            alert("Verbindungsfehler. Nutzt du Visual Studio Code 'Live Server'?");
+        } finally {
+            btnScan.innerText = "Pflanze scannen";
+            btnScan.disabled = false;
+        }
+    };
+</script>
+
+</body>
+</html>
